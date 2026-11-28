@@ -10,7 +10,16 @@ const rnd = a => a[Math.floor(Math.random() * a.length)];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- 状态 ---------- */
-const fresh = () => ({ lv: 0, acts: 0, name: '', from: '', applied: false, chat: 0, lvAt: Date.now(), actsAt: 0, start: Date.now(), ended: false, dialogs: 0, clues: [], otherViews: 0, agentNudged: false, tip: false, forced: false, white: false, seenPack: false, groupVisited: false, groupKicked: false });
+const fresh = () => ({ lv: 0, acts: 0, name: '', from: '', applied: false, chat: 0, lvAt: Date.now(), actsAt: 0, start: Date.now(), ended: false, dialogs: 0, clues: [], otherViews: 0, agentNudged: false, tip: false, forced: false, white: false, seenPack: false, groupVisited: false, groupKicked: false,
+  /* 解谜链状态 */
+  mirrorUnlocked: false,   // 拿到红雨衣线索后解锁更衣镜
+  groupLocked: false,      // 被踢后群聊锁定，需私聊解锁
+  dmChat: false,           // 苏婉私聊是否开启
+  dmDone: false,           // 私聊解谜是否完成
+  dutyVisited: false,      // 是否进过值班室
+  photoSeen: 0,            // 红雨衣照片查看次数
+  truthShown: false        // 是否已看过真相页
+});
 let S;
 try { S = Object.assign(fresh(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = fresh(); }
 const urlFrom = (new URLSearchParams(location.search).get('from') || '').replace(/[<>'"&]/g, '').trim().slice(0, 10);
@@ -139,7 +148,16 @@ function imgOf(j) {
 }
 const P = n => `generated-images/${n}.png`;
 const titleOf = j => j.title;
-function act(n = 1) { S.acts += n; save(); }
+function act(n = 1) {
+  S.acts += n;
+  // 操作累积恐怖度：操作越多，视觉等级上限越高（安全期内仍压住）
+  if(safeOver()){
+    const ceiling = S.acts >= 40 ? 3 : S.acts >= 18 ? 2 : 1;
+    if(S.lv < ceiling) setLv(ceiling);
+  }
+  document.documentElement.dataset.acts=String(S.acts);
+  save();
+}
 
 /* ---------- 路由 ---------- */
 function route() {
@@ -147,6 +165,8 @@ function route() {
   const h = location.hash;
   if (h.startsWith('#/job/')) detail(h.split('/')[2]);
   else if (h === '#/group') groupRoom();
+  else if (h === '#/duty') { if(window.PZ) PZ.dutyRoom(); }
+  else if (h === '#/truth') { if(window.PZ&&window.PZ.showTruth) PZ.showTruth(); else showTruth(); }
   else if (h === '#/list' || h.includes('search')) list();
   else home();
   window.scrollTo(0, 0);
@@ -300,6 +320,8 @@ function detail(id) {
     ].map(r=>rev(...r)).join(''));
     more.remove(); act(1); if(S.lv>=2){SFX.ding();clue('reviews');}
   };
+  // 解谜链入口：评价区红雨衣照片、更衣镜、监控屏
+  if(window.PZ) setTimeout(()=>PZ.decorateDetail(), 60);
 }
 function rev(n,star,d,t){return `<div class="review"><div class="av" style="background:${/9055|3120/.test(n)?'#8a8a8a':'#9fc4b2'}">${n[0]}</div><div><b>${n.length<3?n+'**':n}</b><span class="star">${star}</span><span class="date">${d}</span><p>${t}</p></div></div>`;}
 
@@ -334,6 +356,7 @@ function notifyBar(text){
   document.body.appendChild(bar);clearTimeout(bar._t);bar._t=setTimeout(()=>bar.remove(),7500);
 }
 function openChat(force){
+  if(body.classList.contains('in-truth'))return; // 真相页禁止弹出聊天窗
   if(isMob()&&!force&&!chat.classList.contains('open')){
     refreshChatHead();
     if(!chatOpened){chatOpened=true;chatMsg(`${today()} ${nowStr()}`,'sys');herSay(['您好，我是招聘官刘主管 😊','关于岗位有问题可以直接问我。']);setUnread(unread+1);notifyBar('您好，关于岗位有问题可以直接问我');}
@@ -365,6 +388,11 @@ function userSay(text){
   if(!text.trim()||chatBusy)return;
   chatMsg(text.replace(/</g,'&lt;'),'me');S.chat++;save();act();
   if(S.lv===2&&S.chat>=2)clue('chat');
+  // 苏婉私聊解谜模式
+  if(S.dmChat && !S.dmDone && window.PZ){
+    herSay(PZ.dmReply(text));
+    return;
+  }
   let r;
   if(text==='我不投了')r=S.lv>=3?['没关系，登记已经做了。','您今晚应该会过来的。']:['好的，那我先把您的简历留着。','有合适的再联系您。'];
   else if(QA[text])r=QA[text][S.lv>=3&&QA[text][1]?1:0];
@@ -424,7 +452,8 @@ function setLv(n){if(n<=S.lv)return;S.lv=n;S.lvAt=Date.now();S.actsAt=S.acts;sav
 const inGroup=()=>location.hash==='#/group';
 let commentNudgeDone = sessionStorage.getItem('caiju_comment_nudge') === '1';
 function commentNudge(){
-  if(commentNudgeDone||inGroup())return;
+  const h=location.hash;
+  if(commentNudgeDone||inGroup()||h==='#/duty'||h==='#/truth'||h==='#/job/n13')return; // 解谜子页面不弹评论引导
   if($('#modalMask').classList.contains('open')||chat.classList.contains('open'))return; // 不打断已有弹窗/对话
   commentNudgeDone=true;try{sessionStorage.setItem('caiju_comment_nudge','1');}catch(e){}
   modal(`<span class="m-x">×</span><div class="m-h" style="color:#13b16d">💬 有新评论</div><div class="m-b">
@@ -457,7 +486,9 @@ let applied=-1;
 function applyLv(changed){
   // 安全期内只呈现"正常招聘站"外观：视觉等级最高到 1，恐怖文案/音频全部不启用
   const lv=S.lv, visLv=safeOver()?lv:Math.min(lv,1);
-  body.className='lv'+visLv+(safeOver()?' revealed':'');
+  body.classList.remove('lv0','lv1','lv2','lv3','lv4','lv5','revealed');
+  body.classList.add('lv'+visLv);
+  if(safeOver())body.classList.add('revealed');
   document.documentElement.dataset.lv=String(visLv);
   const msgs=[`用户 186****2271 刚刚报名了 ${cityInfo().c[0]} 岗位`,'用户 135****8812 领取了 200元 新人礼包',`用户 139****7788 刚刚报名了 长夜园区 夜班保安`,`用户 177****3390 刚刚报名了 ${cityInfo().c[1]} 岗位`];
   if(visLv>=2)msgs.push('用户 138****3120 刚刚报名了 长夜园区 夜班保安','用户 138****3120 刚刚报名了 长夜园区 夜班保安');
@@ -483,7 +514,60 @@ function applyLv(changed){
   if(lv===3&&safeOver())enterLv3();
   if((lv===1||lv===2)&&(location.hash===''||location.hash==='#'||location.hash==='#/'))home();
 }
-function clue(k){if(!Array.isArray(S.clues))S.clues=[];if(!S.clues.includes(k)){S.clues.push(k);save();applyLv(false);}}
+/* 五条核心线索：红雨衣 / 工号04 / 陈国栋 / 1983-2004 / 23:47 */
+const CORE_CLUES = ['raincoat','badge04','chen','year','time2347'];
+const CLUE_LABEL = { raincoat:'红雨衣', badge04:'工号 04', chen:'陈国栋', year:'1983—2004', time2347:'23:47' };
+const clueCount = () => CORE_CLUES.filter(k => (S.clues||[]).includes(k)).length;
+const allClues = () => clueCount() >= CORE_CLUES.length;
+function clue(k, silent){
+  if(!Array.isArray(S.clues))S.clues=[];
+  if(!S.clues.includes(k)){
+    S.clues.push(k);
+    // 拿到红雨衣 → 解锁更衣镜；拿到工号04 → 开启苏婉私聊
+    if(k==='raincoat')S.mirrorUnlocked=true;
+    if(k==='badge04')S.dmChat=true;
+    save();applyLv(false);
+    if(!silent){
+      SFX.ding(true);
+      toast(`发现线索：${CLUE_LABEL[k]||'新的信息'}`);
+    }
+    // 线索驱动的恐怖强度：每多一条线索，页面错乱加剧
+    document.documentElement.dataset.clues=String(clueCount());
+    if(allClues()&&!S.truthShown)onAllClues();
+  }
+}
+function onAllClues(){
+  // 五条线索集齐：开启终局交互入口（在值班室出现"确认值守"按钮）
+  toast('所有线索已集齐，回到值班室完成最后的确认');
+  SFX.whisper(2.2,.2);SFX.speak('都找齐了。你该回值班室了。',{rate:.72,pitch:.5});
+  // 线索集齐 → 强交互强度拉满（但仍限时可恢复）
+  if(window.HARD)HARD.setIntensity(5);
+  if(location.hash==='#/duty'&&window.PZ)PZ.dutyRoom();
+}
+
+/* ---------- 供 puzzle.js / effects.js 调用的桥接 API ---------- */
+window.APP_API = {
+  getState: () => S,
+  setState: (patch) => { Object.assign(S, patch); save(); },
+  hasClue: (k) => Array.isArray(S.clues) && S.clues.includes(k),
+  addClue: (k) => clue(k),
+  allClues: () => allClues(),
+  safeOver: () => safeOver(),
+  toast: (m) => toast(m),
+  modal: (html) => modal(html),
+  closeModal: () => closeModal(),
+  openChat: () => openChat(true),
+  herSay: (lines) => herSay(lines),
+  renderQuick: () => renderQuick(),
+  setChatIdentity: (kind, name, gray) => {
+    const img=$('#chatAvatar'), nm=$('#chatName'), st=$('#chatStatus');
+    if(img){ img.src=P(kind==='suwan'?'suwan':'hr-avatar'); if(gray)img.style.filter='grayscale(1) contrast(1.15)'; }
+    if(nm)nm.textContent=name||'刘主管';
+    if(st)st.textContent=kind==='suwan'?'最后在线：昨天':'才聚招聘官 · 在线';
+    if($('#chat'))$('#chat').classList.toggle('dm',!!gray);
+  },
+  showTruth: () => showTruth(),
+};
 
 /* ---------- 第3阶段：细节的错乱（无言，不弹窗不突脸） ---------- */
 function enterLv3(){
@@ -525,7 +609,20 @@ function flushSafe(){
   if(S.lv>=3)enterLv3();    // 补上第3阶段的音频与引导
   if(!inGroup())toast('您浏览的岗位有新动态');
 }
-setInterval(()=>{check();flushSafe();quietGlitch();},1000);
+setInterval(()=>{
+  check();flushSafe();quietGlitch();
+  // 强交互强度 = 线索数（0..5），随时间也缓慢爬升
+  if(window.HARD){
+    const climb = (Date.now()-enteredAt)/1000 > 100 ? 1 : 0;
+    HARD.setIntensity(Math.min(5, clueCount()+climb));
+    const maskOpen=$('#modalMask').classList.contains('open')||$('#forceMask').classList.contains('on')||$('#jumpLayer').classList.contains('on');
+    const onTruth=location.hash==='#/truth';
+    if(safeOver()&&!maskOpen&&!onTruth){
+      HARD.maybe();                                   // 限时强交互（自动恢复）
+      if(clueCount()>=2&&Math.random()<0.06&&window.FX)FX.randomSound(); // 随机音效
+    }
+  }
+},1000);
 
 /* 噪点画布（很淡） */
 const nc=$('#noise'),nx=nc.getContext('2d');
@@ -619,16 +716,18 @@ function groupRoom(){
 }
 /* 被踢出：强制离开聊天频道 */
 function groupKick(){
-  S.groupKicked=true;save();
+  S.groupKicked=true;S.groupLocked=true;save();
   stopGroup();
+  // 强交互：被踢瞬间来一次强制刷新 + 红色渗染（限时自动恢复）
+  if(window.HARD){ setTimeout(()=>{HARD.forceReload(2000);},500); setTimeout(()=>{if(window.FX)FX.bleed(1400);},1400); }
   setTimeout(()=>{
     chat.classList.remove('open');
     modal(`<span class="m-x">×</span><div class="m-h">系统通知</div><div class="m-b">
       <p style="font-size:14px;line-height:1.7;color:#555">因账号异常，您已被移出群聊。</p>
-      <p style="font-size:12px;color:#aaa;margin-top:6px">如为误判，可重新进入群聊。</p>
-      <div class="m-btns"><a class="btn" id="kickBack">返回</a></div></div>`);
-    const kb=$('#kickBack');if(kb)kb.onclick=()=>{closeModal();location.hash='#/';};
-  },700);
+      <p style="font-size:12px;color:#aaa;margin-top:6px">刚才群里有人想和您单独说话，请到「在线客服」查看。</p>
+      <div class="m-btns"><a class="btn" id="kickBack">去查看消息</a></div></div>`);
+    const kb=$('#kickBack');if(kb)kb.onclick=()=>{closeModal();location.hash='#/';setTimeout(()=>{if(window.PZ)PZ.startDM();},500);};
+  },2600);
 }
 /* 再次进群：[奠] 模式——语气正常、语义错位，像人又不是人在说话 */
 function startMourning(online){
@@ -671,6 +770,83 @@ function sendGroup(){
       :['收到','好的','我也是看到群里分享来的','欢迎欢迎'];
     gSay(gKicked?rnd(['小陈[奠]','阿May[奠]','老周[奠]']):rnd(['小陈','阿May','老周']),rnd(replies));
   },900+Math.random()*900));
+}
+
+/* ---------- 真相页：集齐线索后，完整讲述整个故事 ---------- */
+function showTruth(){
+  S.truthShown=true;S.ended=true;save();
+  chat.classList.remove('open');stopGroup();
+  body.classList.add('in-truth');
+  $$('.topbar,.header,.footer,.sidebar,.appbar').forEach(e=>e.style.display='none');
+  $('#ticker').classList.remove('show');
+  document.title='长夜园区 · 值班记录';
+  window.scrollTo(0,0);
+  const name=visitName();
+  const app=$('#app');
+  app.innerHTML=`<div class="truth">
+    <div class="truth-head">
+      <div class="seal-mini">内部档案 · 阅后归档</div>
+      <h1>长夜园区 · 值守记录</h1>
+      <p>你找齐了所有线索。下面是这里真正发生的事。</p>
+    </div>
+    <div class="truth-sec" id="ts1">
+      <h3>一、这个岗位</h3>
+      <p>长夜园区从来没有真正的夜班保安编制。你看到的招聘信息，年复一年地挂在那里。</p>
+      <p>每一位来应聘的人，都会在上岗后的某个夜里“留下”——不是离职，是<span class="em">留在了园区里</span>：成为监控画面里多出的那一个，成为求职群里名字后带 [奠] 的那一个，成为宿舍里没来得及收走的行李。</p>
+      <p>岗位于是永远空着，永远在招下一个人。所谓“包住”，是包你<span class="em">一直住下去</span>。</p>
+    </div>
+    <div class="truth-sec" id="ts2">
+      <h3>二、苏婉与陈国栋</h3>
+      <div class="truth-photos">
+        <figure><img src="${P('memorial')}" alt=""><figcaption>值班室相框里的两张旧照片</figcaption></figure>
+      </div>
+      <p>陈国栋，1983—2004，长夜园区的第三任夜班保安。他上岗的第一夜之后，就再没人见过他。主管说“调岗了”。</p>
+      <p>苏婉，1985—2004，是他的妻子。她不信“调岗”这句话，穿着那件红色雨衣应聘进来，想自己找。<span class="em">她找了很多个夜</span>，最后在更衣镜前照了一整夜。第二天，没有人看见她离开。</p>
+    </div>
+    <div class="truth-sec" id="ts3">
+      <h3>三、14 与 4</h3>
+      <p>求职群永远显示 <span class="em">14</span> 人在线，但真正还会说话的只有 <span class="em">4</span> 个。另外 10 个，是“留下的人”。</p>
+      <p>苏婉不是要害谁。她只是在<span class="em">辨认</span>——她认定每个新来的保安里，有一个是陈国栋，或者知道他去了哪里。所以她凑近每一张新脸，平静地问一句：“你见过陈国栋吗？”</p>
+      <p>被她看清的人，就留在了这里。刘主管也是留下的人之一，他负责把新人“引”进来——所以他说“工资不急，先住下来”“门开着，直接进来就行”。</p>
+      <p>最残忍的是：<span class="em">她找了二十年，要找的人其实早在她之前就留下了，就在她身边，她却认不出来。</span></p>
+    </div>
+    <div class="truth-sec" id="ts4">
+      <h3>四、你会成为下一任</h3>
+      <p>监控里 23:47 的那个红衣身影，值班日志最后一页越来越淡的字迹，排班表上比你入职早一个月的名字——都是同一个人留下的痕迹。</p>
+      <p>红雨衣会一直挂在值班室，交给下一个来的人。求职群里，很快会多出一个带 [奠] 的名字。</p>
+      <div class="truth-photos">
+        <figure><div class="replace">照片待上传<b>${name}</b></div><figcaption>下一位值守人员</figcaption></figure>
+      </div>
+    </div>
+    <div class="truth-final" id="truthFinal">你在镜子里看到的，<br>是下一个正在找他的人。</div>
+    <div class="truth-actions" id="truthActions">
+      <a class="primary" id="truthRestart">重新投递</a>
+      <a id="truthShare">把这个岗位推荐给朋友</a>
+    </div>
+  </div>`;
+  if(SFX()){ SFX().stopAll(); SFX().droneOn(.4); }
+  // 分段揭示靠 CSS 动画自动完成；这里只逐段配零星音效
+  let i=0;
+  const ambiance=()=>{ if(i<4){ if(window.FX)FX().randomSound(); i++; setTimeout(ambiance,1100); } };
+  setTimeout(ambiance,700);
+  $('#truthRestart').onclick=()=>{
+    body.classList.remove('in-truth');
+    if(SFX())SFX().stopAll();
+    // 循环重置：回到首页，但"上一位同事的东西"变成了你的
+    S.lv=0;S.ended=false;S.truthShown=false;S.clues=[];S.applied=false;S.chat=0;
+    S.acts=0;S.dialogs=0;S.groupVisited=false;S.groupKicked=false;S.groupLocked=false;
+    S.dmChat=false;S.dmDone=false;S.mirrorUnlocked=false;S.dutyVisited=false;S.photoSeen=0;
+    S.lvAt=Date.now();S.start=Date.now();save();
+    $$('.topbar,.header,.footer,.sidebar,.appbar').forEach(e=>e.style.display='');
+    document.documentElement.style.filter='';applied=-1;chatOpened=false;chatBody.innerHTML='';
+    location.hash='#/';route();
+    setTimeout(()=>toast('上一位同事的东西，还没来得及收。'),900);
+  };
+  $('#truthShare').onclick=()=>{
+    const url=location.href.split('#')[0]+'?from='+encodeURIComponent(name)+'#/';
+    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(url).then(()=>toast('链接已复制')).catch(()=>toast(url));
+    else toast(url);
+  };
 }
 
 /* ---------- 结局（无言：一条平静的登记通知） ---------- */
@@ -716,7 +892,17 @@ function showGroupTip(){modal(`<span class="m-x">×</span><div class="m-h">求�
 document.addEventListener('click',e=>{
   const go=e.target.closest('[data-go]');if(go){location.hash=go.dataset.go;return;}
   const job=e.target.closest('[data-job]');if(job){location.hash='#/job/'+job.dataset.job;return;}
-  if(e.target.closest('[data-group]')||e.target.closest('#groupFoot')){location.hash='#/group';return;}
+  if(e.target.closest('[data-group]')||e.target.closest('#groupFoot')){
+    if(S.groupLocked){
+      SFX.ding();
+      modal(`<span class="m-x">×</span><div class="m-h">求职互助交流群</div><div class="m-b">
+        <p style="font-size:14px;color:#666;line-height:1.8">该群聊正在维护中，暂时无法进入。</p>
+        <p style="font-size:12px;color:#aaa;margin-top:6px">请留意您的私信消息。</p>
+        <div class="m-btns"><a class="btn line" onclick="document.getElementById('modalMask').classList.remove('open')">知道了</a></div></div>`);
+      return;
+    }
+    location.hash='#/group';return;
+  }
   const actEl=e.target.closest('[data-act]');
   if(actEl){
     const a=actEl.dataset.act;
@@ -740,8 +926,14 @@ window.addEventListener('hashchange',route);
 /* ---------- 启动 ---------- */
 route();applyLv(false);detectCity();
 if(S.lv===3){document.addEventListener('click',function f(){SFX.init();SFX.droneOn(.6);SFX.musicBox(true,.04);document.removeEventListener('click',f);});}
-// 走到招募尾声时，安静地进入登记页
+// 报名后：引导去值班室继续拼真相（不再自动进入平静登记页；真结局是集齐线索后的真相页）
+let dutyPrompted=false;
 setInterval(()=>{
-  if(S.lv===3&&S.applied&&sinceLv()>24&&!S.ended&&!location.hash.includes('group')){ending();}
+  if(S.lv>=2&&S.applied&&!S.ended&&!allClues()&&!dutyPrompted&&sinceLv()>16&&!inGroup()&&location.hash!=='#/duty'){
+    dutyPrompted=true;
+    if(SFX())SFX.whisper(1.6,.14);
+    toast('值班室还有交接的东西没看，去值班室看看 →');
+    setTimeout(()=>{ if(!inGroup()&&Math.random()<.7&&location.hash!=='#/duty') location.hash='#/duty'; },3000);
+  }
 },3000);
 })();

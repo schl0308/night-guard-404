@@ -325,6 +325,115 @@ body.lv3 .search-tabs .on { color: #4a5c55; }
 .quiet-foot { margin-top: 24px; }
 .quiet-foot a { color: #9aa7a2; font-size: 12px; text-decoration: underline; cursor: pointer; }
 
+/* ======== 强特效层：突脸 / 雪花屏 / 红色渗染 ======== */
+#snow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 300; display: none; pointer-events: none; }
+#snow.on { display: block; }
+#redBleed { position: fixed; inset: 0; z-index: 120; pointer-events: none; opacity: 0; transition: opacity .35s;
+  background:
+    radial-gradient(ellipse at 0% 0%, #8b0000cc 0%, transparent 42%),
+    radial-gradient(ellipse at 100% 100%, #7a0000bb 0%, transparent 45%),
+    radial-gradient(ellipse at 50% 100%, #5c000099 0%, transparent 55%); }
+#redBleed.on { opacity: 1; animation: bleedThrob 1.2s ease-in-out infinite alternate; }
+@keyframes bleedThrob { from { opacity: .65; } to { opacity: 1; } }
+#jumpLayer { position: fixed; inset: 0; z-index: 320; display: none; align-items: center; justify-content: center; background: #000; }
+#jumpLayer.on { display: flex; animation: jumpIn .09s steps(2) 2; }
+#jumpLayer .jl-inner { position: relative; width: 100%; height: 100%; }
+#jumpLayer img { width: 100%; height: 100%; object-fit: cover; filter: contrast(1.15) saturate(.9); }
+#jumpLayer .jl-inner::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 30%, #000b 100%); }
+#jumpLayer p { position: absolute; left: 0; right: 0; bottom: 9%; z-index: 2; text-align: center; color: #fff; font-size: clamp(18px,3.4vw,34px); letter-spacing: 3px; text-shadow: 0 2px 12px #000; margin: 0; }
+@keyframes jumpIn { 0% { transform: scale(1.18) translate(6px,-4px); } 100% { transform: scale(1) translate(0,0); } }
+
+/* ======== 限时强交互层 ======== */
+#forceMask { position: fixed; inset: 0; z-index: 260; display: none; align-items: center; justify-content: center; background: #050505ee; }
+#forceMask.on { display: flex; }
+.fm-box { background: #fff; border: 1px solid #ddd; border-radius: 8px; width: 380px; max-width: 90vw; padding: 30px; text-align: center; box-shadow: 0 10px 50px #0008; }
+.fm-title { font-size: 18px; font-weight: 600; color: #222; margin: 0 0 12px; }
+.fm-desc { font-size: 14px; color: #666; line-height: 1.7; margin: 0 0 22px; }
+.fm-btn { display: inline-block; background: #13b16d; color: #fff; padding: 9px 30px; border-radius: 4px; cursor: pointer; font-size: 14px; }
+.fm-count { font-size: 11px; color: #bbb; margin: 14px 0 0; }
+.reload-mask { position: fixed; inset: 0; z-index: 310; background: #fff; display: flex; align-items: center; justify-content: center; }
+.rm-inner { text-align: center; color: #333; }
+.rm-spin { width: 34px; height: 34px; border: 3px solid #e3e3e3; border-top-color: #13b16d; border-radius: 50%; margin: 0 auto 16px; animation: rmspin .8s linear infinite; }
+@keyframes rmspin { to { transform: rotate(360deg); } }
+.rm-inner p { font-size: 15px; margin: 0 0 6px; }
+.rm-inner small { color: #999; font-size: 12px; }
+#softToast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%) translateY(20px); z-index: 280; background: #222e; color: #fff; padding: 9px 18px; border-radius: 20px; font-size: 13px; opacity: 0; transition: .3s; pointer-events: none; }
+#softToast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+body.hijacked { cursor: not-allowed; }
+
+/* ======== 解谜链交互元素 ======== */
+/* 评价里的红雨衣配图入口 */
+.rev-photo { display: inline-block; margin-top: 6px; border: 1px solid #e2e8e5; border-radius: 4px; padding: 4px; cursor: pointer; background: #fff; }
+.rev-photo img { width: 120px; height: 80px; object-fit: cover; display: block; border-radius: 2px; }
+.rev-photo small { display: block; font-size: 10px; color: #9aa7a2; margin-top: 3px; }
+/* 配备物资里可点的物件 */
+.facil > div.clickable { cursor: pointer; border-color: #cfe3d7; }
+.facil > div.clickable:hover { background: #f4faf7; border-color: #13b16d; }
+.facil > div.clickable.locked { opacity: .55; cursor: not-allowed; }
+.facil > div .lock-tip { color: #999; font-size: 10px; }
+/* 私聊窗头像变灰 */
+.chat.dm .chat-head img { filter: grayscale(1) contrast(1.1); }
+.chat.dm .chat-head b { color: #555; }
+/* 值班室 / 日志 / 监控 */
+.duty { max-width: 900px; margin: 22px auto; padding: 0 16px; }
+.duty h2 { font-size: 20px; margin: 0 0 4px; }
+.duty .duty-sub { color: #9aa7a2; font-size: 12px; margin-bottom: 18px; }
+.duty-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.duty-box { background: #fff; border: 1px solid #e2e8e5; border-radius: 8px; padding: 18px; box-shadow: 0 4px 20px #0001; }
+.duty-box h3 { font-size: 15px; margin: 0 0 12px; }
+.logbook { background: #fdfaf2; border: 1px solid #e8e0c8; border-radius: 4px; padding: 18px 20px; min-height: 240px; font-family: "KaiTi","STKaiti",serif; color: #4a4232; }
+.logbook .lg-line { padding: 7px 0; border-bottom: 1px dashed #e0d6b8; font-size: 14px; line-height: 1.5; }
+.logbook .lg-line:last-child { border-bottom: none; }
+.logbook .lg-date { color: #a89a76; font-size: 12px; margin-right: 8px; }
+.logbook .lg-scratch { background: #332; color: #332; padding: 0 4px; border-radius: 2px; }
+.logbook .lg-scratch.revealed { background: transparent; color: #8b0000; }
+.log-nav { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+.log-nav button { border: 1px solid #ddd; background: #fff; padding: 5px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+.log-nav span { font-size: 12px; color: #999; }
+.monitor { background: #000; border-radius: 4px; padding: 10px; position: relative; }
+.monitor img { width: 100%; display: block; filter: grayscale(1) contrast(1.1); }
+.monitor .cam-osd { position: absolute; top: 16px; left: 16px; color: #fff; font-family: monospace; font-size: 12px; text-shadow: 0 0 4px #000; }
+.cam-times { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.cam-times span { border: 1px solid #ddd; border-radius: 14px; padding: 4px 12px; font-size: 12px; cursor: pointer; color: #666; }
+.cam-times span.on { background: #13b16d; color: #fff; border-color: #13b16d; }
+.cam-times span.hot { border-color: #d81e06; color: #d81e06; }
+.clue-badges { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0; }
+.clue-badges span { background: #f4f2e8; border: 1px solid #e3dcc0; color: #8a7c50; padding: 3px 10px; border-radius: 12px; font-size: 12px; }
+.clue-badges span.got { background: #eaf6ef; border-color: #b7e0c8; color: #1a8a55; }
+.duty-enter { display: inline-block; margin-top: 14px; background: #13b16d; color: #fff; padding: 9px 22px; border-radius: 4px; cursor: pointer; font-size: 14px; }
+.final-btn { display: none; margin-top: 16px; width: 100%; background: #8b0000; color: #fff; border: none; padding: 14px; border-radius: 4px; font-size: 15px; cursor: pointer; letter-spacing: 2px; }
+.final-btn.on { display: block; animation: pulseRed 1.6s ease-in-out infinite; }
+@keyframes pulseRed { 0%,100% { box-shadow: 0 0 0 0 #8b000088; } 50% { box-shadow: 0 0 0 12px #8b000000; } }
+
+/* ======== 真相页 ======== */
+.truth { max-width: 760px; margin: 0 auto; padding: 40px 20px 70px; background: #f7f6f2; min-height: 100vh; }
+.truth-head { text-align: center; margin-bottom: 34px; }
+.truth-head .seal-mini { display: inline-block; border: 2px solid #8b0000; color: #8b0000; padding: 3px 10px; font-size: 12px; letter-spacing: 3px; transform: rotate(-6deg); margin-bottom: 14px; }
+.truth-head h1 { font-size: 26px; letter-spacing: 4px; margin: 0 0 8px; color: #222; }
+.truth-head p { color: #999; font-size: 13px; }
+.truth-sec { background: #fff; border: 1px solid #e5e1d6; border-radius: 6px; padding: 22px 24px; margin-bottom: 16px; animation: truthIn .6s ease both; }
+.truth-sec:nth-child(2) { animation-delay: .2s; }
+.truth-sec:nth-child(3) { animation-delay: .5s; }
+.truth-sec:nth-child(4) { animation-delay: .8s; }
+.truth-sec:nth-child(5) { animation-delay: 1.1s; }
+@keyframes truthIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+/* 真相页强制隐藏所有站点常驻 UI */
+body.in-truth .chat, body.in-truth .sidebar, body.in-truth .topbar, body.in-truth .header,
+body.in-truth .footer, body.in-truth .appbar, body.in-truth .ticker, body.in-truth .float-tip { display: none !important; }
+.truth-sec h3 { font-size: 16px; color: #8b0000; margin: 0 0 12px; border-left: 3px solid #8b0000; padding-left: 10px; }
+.truth-sec p { font-size: 14px; line-height: 2; color: #4a4a4a; margin: 8px 0; }
+.truth-sec .em { color: #8b0000; font-weight: 600; }
+.truth-photos { display: flex; gap: 12px; justify-content: center; margin: 16px 0; flex-wrap: wrap; }
+.truth-photos figure { margin: 0; text-align: center; }
+.truth-photos img { width: 200px; height: 150px; object-fit: cover; border: 5px solid #1a1a1a; }
+.truth-photos figcaption { font-size: 12px; color: #777; margin-top: 6px; }
+.truth-photos .replace { width: 200px; height: 150px; border: 5px solid #1a1a1a; display: flex; align-items: center; justify-content: center; background: #e9e6de; color: #999; font-size: 13px; flex-direction: column; }
+.truth-photos .replace b { color: #8b0000; font-size: 18px; margin-top: 6px; }
+.truth-final { text-align: center; font-size: 18px; color: #8b0000; letter-spacing: 2px; line-height: 2; margin: 30px 0 10px; font-weight: 600; }
+.truth-actions { text-align: center; margin-top: 24px; }
+.truth-actions a { display: inline-block; margin: 0 6px; padding: 10px 24px; border: 1px solid #ccc; border-radius: 4px; color: #666; cursor: pointer; font-size: 14px; }
+.truth-actions a.primary { background: #222; color: #fff; border-color: #222; }
+
 @media (max-width: 900px) {
   .hero, .detail { grid-template-columns: 1fr; }
   .grid, .list-grid { grid-template-columns: 1fr; }

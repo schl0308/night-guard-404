@@ -77,12 +77,29 @@
 <div class="modal-mask" id="modalMask"><div class="modal" id="modal"></div></div>
 <div class="toast" id="toast"></div>
 
-<!-- ======== 克制的氛围层（无突脸、无血字） ======== -->
+<!-- ======== 氛围层 ======== -->
 <canvas id="noise"></canvas>
 <div id="vignette"></div>
 <div id="flash"></div>
 
+<!-- ======== 强特效层（中后期触发，突脸 / 雪花屏 / 红色渗染） ======== -->
+<canvas id="snow"></canvas>
+<div id="redBleed"></div>
+<div id="jumpLayer"><div class="jl-inner"><img id="jumpImg" src="" alt=""><p id="jumpWord"></p></div></div>
+
+<!-- ======== 强交互恐怖层（限时，自动恢复） ======== -->
+<div id="forceMask">
+  <div class="fm-box">
+    <p class="fm-title" id="fmTitle">系统提示</p>
+    <p class="fm-desc" id="fmDesc"></p>
+    <a class="fm-btn" id="fmBtn">继续</a>
+    <p class="fm-count" id="fmCount"></p>
+  </div>
+</div>
+
 <script src="audio.js"></script>
+<script src="effects.js"></script>
+<script src="puzzle.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
