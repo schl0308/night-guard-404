@@ -10,7 +10,7 @@ const rnd = a => a[Math.floor(Math.random() * a.length)];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- 状态 ---------- */
-const fresh = () => ({ lv: 0, acts: 0, name: '', from: '', applied: false, chat: 0, lvAt: Date.now(), actsAt: 0, start: Date.now(), ended: false, dialogs: 0, clues: [], otherViews: 0, agentNudged: false, tip: false, forced: false, white: false, seenPack: false, groupVisited: false });
+const fresh = () => ({ lv: 0, acts: 0, name: '', from: '', applied: false, chat: 0, lvAt: Date.now(), actsAt: 0, start: Date.now(), ended: false, dialogs: 0, clues: [], otherViews: 0, agentNudged: false, tip: false, forced: false, white: false, seenPack: false, groupVisited: false, groupKicked: false });
 let S;
 try { S = Object.assign(fresh(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { S = fresh(); }
 const urlFrom = (new URLSearchParams(location.search).get('from') || '').replace(/[<>'"&]/g, '').trim().slice(0, 10);
@@ -21,21 +21,58 @@ if (S.lv === 5) { S.lv = 0; S.ended = true; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
 const sinceLv = () => (Date.now() - S.lvAt) / 1000;
 const visitName = () => S.name || '你';
+/* 安全期：首次进入的前 60 秒，页面元素全部保持正常、不恐怖。sessionStorage 保证本次浏览会话内一致 */
+const SAFE_SEC = 60;
+let enteredAt = Number(sessionStorage.getItem('caiju_entered')) || 0;
+if (!enteredAt) { enteredAt = Date.now(); try { sessionStorage.setItem('caiju_entered', String(enteredAt)); } catch (e) { } }
+const safeOver = () => (Date.now() - enteredAt) / 1000 >= SAFE_SEC;
 
 /* ---------- 城市识别 ---------- */
-const CITY_MAP = { beijing:'北京', shanghai:'上海', guangzhou:'广州', shenzhen:'深圳', hangzhou:'杭州', chengdu:'成都', wuhan:'武汉', nanjing:'南京', chongqing:'重庆', xian:'西安', "xi'an":'西安', suzhou:'苏州', tianjin:'天津', changsha:'长沙', zhengzhou:'郑州', qingdao:'青岛', ningbo:'宁波', hefei:'合肥', fuzhou:'福州', xiamen:'厦门', kunming:'昆明', harbin:'哈尔滨', shenyang:'沈阳', dalian:'大连', jinan:'济南', wuxi:'无锡', foshan:'佛山', dongguan:'东莞', nanning:'南宁', guiyang:'贵阳', taiyuan:'太原', nanchang:'南昌', shijiazhuang:'石家庄', changchun:'长春', lanzhou:'兰州', haikou:'海口', wenzhou:'温州', jiaxing:'嘉兴', shaoxing:'绍兴', hongkong:'香港', 'hong kong':'香港', macau:'澳门', macao:'澳门', taipei:'台北' };
+const CITY_MAP = { beijing:'北京', shanghai:'上海', guangzhou:'广州', shenzhen:'深圳', hangzhou:'杭州', chengdu:'成都', wuhan:'武汉', nanjing:'南京', chongqing:'重庆', xian:'西安', "xi'an":'西安', suzhou:'苏州', tianjin:'天津', changsha:'长沙', zhengzhou:'郑州', qingdao:'青岛', ningbo:'宁波', hefei:'合肥', fuzhou:'福州', xiamen:'厦门', kunming:'昆明', harbin:'哈尔滨', shenyang:'沈阳', dalian:'大连', jinan:'济南', wuxi:'无锡', foshan:'佛山', dongguan:'东莞', nanning:'南宁', guiyang:'贵阳', taiyuan:'太原', nanchang:'南昌', shijiazhuang:'石家庄', changchun:'长春', lanzhou:'兰州', haikou:'海口', wenzhou:'温州', jiaxing:'嘉兴', shaoxing:'绍兴', hohhot:'呼和浩特', huhehaote:'呼和浩特', urumqi:'乌鲁木齐', wulumuqi:'乌鲁木齐', lhasa:'拉萨', lasa:'拉萨', xining:'西宁', yinchuan:'银川', hongkong:'香港', 'hong kong':'香港', macau:'澳门', macao:'澳门', taipei:'台北' };
+/* 我国主要省会 / 直辖市 / 计划单列市的内容储备 */
 const CITY_DATA = {
   北京:{d:['朝阳','海淀','丰台','通州','昌平','大兴'],c:['望京花园','华清嘉园','芳古园一区','云景里','龙泽苑','天通苑']},
   上海:{d:['静安','徐汇','浦东','长宁','杨浦','闵行'],c:['田林新村','康健新村','张江汤臣','五角场佳园','莘庄名都','古美华庭']},
+  天津:{d:['和平','河西','南开','河北','红桥','西青'],c:['华苑居住区','体院北里','小海地','梅江小区','双港新家园','瑞景新村']},
+  重庆:{d:['渝中','江北','南岸','渝北','沙坪坝','九龙坡'],c:['观音桥花园','南坪万达旁','照母山名苑','三峡广场嘉园','杨家坪新村','大坪时代天街']},
+  石家庄:{d:['长安','桥西','新华','裕华','井陉矿区','藁城'],c:['谈固小区','水源路里','联盟小区','世纪花园','卓达玫瑰园','柏林怡园']},
+  太原:{d:['小店','迎泽','杏花岭','尖草坪','万柏林','晋源'],c:['亲贤街小区','长风花园','柳巷新村','双塔寺旁','下元小区','三给新苑']},
+  呼和浩特:{d:['新城','回民','玉泉','赛罕','土默特左旗','托克托'],c:['新华广场小区','如意开发区','金桥花园','通道街里','石羊桥小区','坝堰新苑']},
+  沈阳:{d:['和平','沈河','皇姑','铁西','大东','浑南'],c:['太原街小区','五里河花园','铁西广场里','北陵小区','张士新苑','奥体嘉园']},
+  长春:{d:['朝阳','南关','宽城','二道','绿园','净月'],c:['桂林路小区','同志街里','红旗街花园','汽车厂家园','净月潭畔','北湖新苑']},
+  哈尔滨:{d:['道里','南岗','道外','香坊','松北','平房'],c:['中央大街里','学府路小区','红旗小区','群力新苑','松北花园','平房嘉园']},
+  南京:{d:['鼓楼','秦淮','玄武','建邺','江宁','雨花'],c:['龙江小区','河西奥体新城','百家湖花园','新街口嘉园','仙林湖名苑','月牙湖畔']},
+  杭州:{d:['拱墅','西湖','滨江','上城','余杭','萧山'],c:['翠苑新村','桂花城','滨盛花园','未来科技城','万家花城','采荷小区']},
+  合肥:{d:['蜀山','庐阳','包河','瑶海','高新','滨湖'],c:['三里庵小区','政务区花园','滨湖新苑','望江西路里','天鹅湖畔','淝河嘉园']},
+  福州:{d:['鼓楼','台江','仓山','马尾','晋安','长乐'],c:['东街口里','宝龙花园','金山小区','五四路花园','三坊七巷旁','马尾新苑']},
+  南昌:{d:['东湖','西湖','青云谱','青山湖','新建','红谷滩'],c:['八一广场里','红谷滩花园','滕王阁旁','青山湖小区','京东嘉园','象湖新苑']},
+  济南:{d:['历下','市中','槐荫','天桥','历城','长清'],c:['趵突泉里','千佛山小区','奥体花园','洪家楼里','北园小区','西客站嘉园']},
+  郑州:{d:['金水','二七','管城','惠济','中原','郑东新区'],c:['花园路小区','二七广场里','郑东新区花园','农业路嘉园','陇海路里','北环新苑']},
+  武汉:{d:['江岸','武昌','洪山','江汉','汉阳','光谷'],c:['百步亭花园','徐东大街嘉园','光谷广场新苑','西北湖名邸','钟家村社区','南湖花园']},
+  长沙:{d:['芙蓉','天心','岳麓','开福','雨花','望城'],c:['五一广场里','梅溪湖花园','岳麓山下','万家丽小区','雨花亭嘉园','星沙新苑']},
   广州:{d:['越秀','天河','海珠','番禺','白云','荔湾'],c:['淘金家园','骏景花园','客村丽影','祈福新邨','嘉禾望岗','珠江帝景']},
   深圳:{d:['罗湖','南山','福田','宝安','龙华','龙岗'],c:['翠竹苑','科技园花园','梅林一村','西乡碧海湾','红山华府','桃源居']},
-  杭州:{d:['拱墅','西湖','滨江','上城','余杭','萧山'],c:['翠苑新村','桂花城','滨盛花园','未来科技城','万家花城','采荷小区']},
+  南宁:{d:['青秀','兴宁','西乡塘','江南','良庆','邕宁'],c:['民族大道里','青秀山花园','朝阳广场里','琅东小区','五象新苑','西乡塘嘉园']},
+  海口:{d:['龙华','秀英','琼山','美兰','澄迈','文昌'],c:['国贸小区','海甸岛花园','骑楼老街里','万绿园旁','府城嘉园','新埠岛新苑']},
   成都:{d:['青羊','锦江','武侯','高新','成华','金牛'],c:['玉林小区','桐梓林花园','天府软件园','建设路嘉园','光华大道名苑','攀成钢华府']},
-  武汉:{d:['江岸','武昌','洪山','江汉','汉阳','光谷'],c:['百步亭花园','徐东大街嘉园','光谷广场新苑','西北湖名邸','钟家村社区','南湖花园']},
-  南京:{d:['鼓楼','秦淮','玄武','建邺','江宁','雨花'],c:['龙江小区','河西奥体新城','百家湖花园','新街口嘉园','仙林湖名苑','月牙湖畔']},
-  重庆:{d:['渝中','江北','南岸','渝北','沙坪坝','九龙坡'],c:['观音桥花园','南坪万达旁','照母山名苑','三峡广场嘉园','杨家坪新村','大坪时代天街']},
+  贵阳:{d:['南明','云岩','花溪','乌当','白云','观山湖'],c:['甲秀楼里','观山湖花园','喷水池小区','花果园','中天新苑','金阳嘉园']},
+  昆明:{d:['五华','盘龙','官渡','西山','呈贡','晋宁'],c:['翠湖小区','南屏街里','官渡花园','滇池畔','呈贡新苑','北市区嘉园']},
+  拉萨:{d:['城关','堆龙德庆','达孜','柳梧','曲水','墨竹工卡'],c:['八廓街里','柳梧新区','城关花园','拉萨河畔','娘热路小区','色拉路嘉园']},
   西安:{d:['碑林','雁塔','高新','未央','莲湖','曲江'],c:['小寨嘉园','科技路花园','曲江池畔','凤城五路新苑','大唐西市旁','高新万达']},
+  兰州:{d:['城关','七里河','西固','安宁','红古','皋兰'],c:['东方红广场里','张掖路小区','安宁花园','西固城嘉园','雁滩新苑','广场西口']},
+  西宁:{d:['城中','城东','城西','城北','湟中','湟源'],c:['西门小区','海湖新区','城西花园','朝阳嘉园','湟中里','生物园区']},
+  银川:{d:['兴庆','金凤','西夏','贺兰','灵武','永宁'],c:['鼓楼小区','金凤花园','阅海新苑','兴庆府里','西夏嘉园','灵州小区']},
+  乌鲁木齐:{d:['天山','新市','水磨沟','头屯河','米东','达坂城'],c:['友好小区','铁路局花园','红山里','米泉嘉园','昌吉路小区','理工大学旁']},
+  大连:{d:['中山','西岗','沙河口','甘井子','旅顺口','金州'],c:['青泥洼桥里','星海花园','西安路小区','甘井子嘉园','金石滩新苑','开发区里']},
+  青岛:{d:['市南','市北','四方','李沧','崂山','黄岛'],c:['栈桥小区','台东花园','浮山后里','崂山嘉园','黄岛新苑','城阳小区']},
+  宁波:{d:['海曙','江北','鄞州','镇海','北仑','奉化'],c:['天一广场里','鄞州花园','江北小区','镇海嘉园','北仑新苑','东钱湖畔']},
+  厦门:{d:['思明','湖里','集美','海沧','翔安','同安'],c:['中山路里','湖里小区','集美花园','海沧嘉园','软件园里','同安新苑']},
   苏州:{d:['姑苏','园区','高新','吴中','相城','吴江'],c:['湖东邻里花园','狮山御园','木渎新城','独墅湖高教区','平江新城','金鸡湖畔']},
+  无锡:{d:['梁溪','滨湖','新吴','锡山','惠山','江阴'],c:['崇安寺里','蠡湖花园','新区嘉园','锡山小区','惠山新苑','太湖广场']},
+  温州:{d:['鹿城','龙湾','瓯海','洞头','瑞安','乐清'],c:['五马街里','温州大道小区','瓯海花园','龙湾嘉园','茶山新苑','柳市里']},
+  佛山:{d:['禅城','南海','顺德','三水','高明','容桂'],c:['祖庙小区','千灯湖花园','大良嘉园','容桂里','西南新苑','高明小区']},
+  东莞:{d:['莞城','东城','南城','万江','厚街','松山湖'],c:['鸿福路里','南城花园','东城嘉园','厚街小区','松山湖畔','莞太路里']},
+  香港:{d:['中西区','湾仔','九龙城','油尖旺','沙田','屯门'],c:['铜锣湾里','旺角花园','沙田新苑','屯门嘉园','深水埗里','将军澳畔']},
 };
 const DEF_CITY = { d:['老城区','高新区','文教区','城南','城北','滨河区'], c:['锦绣花园东区','华清嘉园','芳古园一区','云景里','龙泽苑','翠微东里'] };
 let CITY = sessionStorage.getItem('caiju_city') || '同城';
@@ -43,21 +80,41 @@ const cityLabel = () => CITY === '同城' ? '同城' : CITY;
 const cityInfo = () => CITY_DATA[CITY] || DEF_CITY;
 const oldDist = () => cityInfo().d[0];
 const cityAddr = () => CITY === '同城' ? `${oldDist()}长夜园区` : `${CITY}市${oldDist()}长夜园区`;
+/* 岗位配图池：按城市稳定地取不同组合，让每个城市"虚拟"出不一样的图片 */
+const JOB_IMGS = ['campus-night','city-north','city-south','office-night','mall-night','duty-room','corridor'];
+const cityHash = () => { let h = 0; for (const ch of CITY) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
+function cityImgs(){ const h = cityHash(); return [JOB_IMGS[h % JOB_IMGS.length], JOB_IMGS[(h + 2) % JOB_IMGS.length], JOB_IMGS[(h + 4) % JOB_IMGS.length], JOB_IMGS[(h + 5) % JOB_IMGS.length]]; }
 async function detectCity() {
   if (sessionStorage.getItem('caiju_city')) return;
-  const pick = raw => {
-    if (!raw || typeof raw !== 'string') return '';
-    const s = raw.trim().replace(/市$/,'');
+  const norm = s => String(s || '').trim().replace(/(市|地区|特区)$/,'');
+  const toCity = raw => {
+    if (!raw) return '';
+    const s = norm(raw), low = s.toLowerCase();
+    if (CITY_DATA[s]) return s;
+    if (CITY_MAP[low]) return CITY_MAP[low];
+    if (CITY_MAP[low.replace(/[^a-z]/g,'')]) return CITY_MAP[low.replace(/[^a-z]/g,'')];
     if (/[\u4e00-\u9fa5]{2,}/.test(s)) return s;
-    const low = s.toLowerCase().replace(/\s+city$/,'').replace(/\s+shi$/,'');
-    return CITY_MAP[low] || CITY_MAP[low.replace(/[^a-z]/g,'')] || '';
+    return '';
   };
-  for (const url of ['https://api.ip.sb/geoip','https://ipwho.is/']) {
+  const sources = [
+    ['https://ipwho.is/?lang=zh-CN', d => ({ city: d.city, region: d.region, ip: d.ip })],
+    ['https://api.ip.sb/geoip', d => ({ city: d.city, region: d.region, ip: d.ip })],
+    ['https://ipapi.co/json/', d => ({ city: d.city, region: d.region, ip: d.ip })],
+  ];
+  for (const [url, parse] of sources) {
     try {
-      const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 3000);
+      const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 3500);
       const r = await fetch(url, { signal: ctrl.signal }); clearTimeout(tm);
-      const d = await r.json(); const c = pick(d.city) || pick(d.region);
-      if (c) { CITY = c; sessionStorage.setItem('caiju_city', c); if (S.lv < 3) { route(); applyLv(false); } return; }
+      if (!r.ok) continue;
+      const d = await r.json(); const { city, region, ip } = parse(d);
+      let c = toCity(city);
+      if (!c) { const rc = toCity(region); if (CITY_DATA[rc]) c = rc; }
+      if (c) {
+        CITY = c; sessionStorage.setItem('caiju_city', c);
+        try { sessionStorage.setItem('caiju_ip', ip || ''); } catch (e) { }
+        if (S.lv < 3) { route(); applyLv(false); }
+        return;
+      }
     } catch (e) { }
   }
 }
@@ -65,13 +122,14 @@ async function detectCity() {
 /* ---------- 岗位数据（平静的招聘文案） ---------- */
 function getJobs() {
   const { d, c } = cityInfo();
+  const im = cityImgs();
   return [
-    { id:'n1', img:'campus-night', title:`${c[0]}园区 白班保安 包住`, area:`${d[1]}-${c[0].slice(0,4)}`, size:85, dir:'白班', floor:'园区岗', salary:'4-5K', num:4200, tags:['包住','有社保','环境好'], badge:'新发布' },
-    { id:'n2', img:'duty-room', title:`${c[1]} 监控室值守 坐岗`, area:`${d[2]}-${c[1].slice(0,4)}`, size:56, dir:'坐岗', floor:'室内岗', salary:'3.5-4K', num:3800, tags:['坐岗','空调','轻松'] },
+    { id:'n1', img:im[0], title:`${c[0]}园区 白班保安 包住`, area:`${d[1]}-${c[0].slice(0,4)}`, size:85, dir:'白班', floor:'园区岗', salary:'4-5K', num:4200, tags:['包住','有社保','环境好'], badge:'新发布' },
+    { id:'n2', img:im[1], title:`${c[1]} 监控室值守 坐岗`, area:`${d[2]}-${c[1].slice(0,4)}`, size:56, dir:'坐岗', floor:'室内岗', salary:'3.5-4K', num:3800, tags:['坐岗','空调','轻松'] },
     { id:'n13', img:'campus-night', title:'长夜园区 夜班保安 包住 无需经验', area:`${d[0]}-长夜园区`, size:62, dir:'夜班', floor:'13号岗', salary:'5800', num:5800, tags:['包住','无需经验','即时到岗'], badge:'长期招聘', special:true },
-    { id:'n3', img:'duty-room', title:`${c[3]} 商场保安 押一付一`, area:`${d[2]}-商圈`, size:38, dir:'晚班', floor:'商场岗', salary:'3-4K', num:3100, tags:['商圈','可预支'] },
-    { id:'n4', img:'campus-night', title:`${c[4]} 小区门岗 限本地`, area:`${d[3]}-${c[4].slice(0,4)}`, size:46, dir:'白班', floor:'门岗', salary:'3.2K', num:3200, tags:['小区','稳定'] },
-    { id:'n5', img:'duty-room', title:`${c[5]} 写字楼保安 双休`, area:`${d[4]}-${c[5].slice(0,4)}`, size:50, dir:'白班', floor:'写字楼', salary:'4.5K', num:4500, tags:['双休','电梯岗'] },
+    { id:'n3', img:im[2], title:`${c[3]} 商场保安 押一付一`, area:`${d[2]}-商圈`, size:38, dir:'晚班', floor:'商场岗', salary:'3-4K', num:3100, tags:['商圈','可预支'] },
+    { id:'n4', img:im[0], title:`${c[4]} 小区门岗 限本地`, area:`${d[3]}-${c[4].slice(0,4)}`, size:46, dir:'白班', floor:'门岗', salary:'3.2K', num:3200, tags:['小区','稳定'] },
+    { id:'n5', img:im[3], title:`${c[5]} 写字楼保安 双休`, area:`${d[4]}-${c[5].slice(0,4)}`, size:50, dir:'白班', floor:'写字楼', salary:'4.5K', num:4500, tags:['双休','电梯岗'] },
   ];
 }
 const getJob = id => { const js = getJobs(); return js.find(j => j.id === id) || js[0]; };
@@ -97,12 +155,13 @@ function route() {
 /* ---------- 首页 ---------- */
 function home() {
   const { c } = cityInfo();
+  const heroImg = cityImgs()[0];
   const jobs = getJobs().filter(j => j.id !== 'n13');
   const cards = jobs.slice(0, 4).map(card).join('');
   app.innerHTML = `<div class="main-wrap">
     <div class="crumb"><a href="#/">才聚招聘</a><span>›</span>${cityLabel()}招聘</div>
     <div class="hero">
-      <div class="slide"><img src="${P('campus-night')}" alt=""><div class="s-txt"><h2>好工作，就在家门口</h2><p>海量岗位，真实企业，放心投递</p><a class="btn" data-go="#/list">立即找工作</a></div></div>
+      <div class="slide"><img src="${P(heroImg)}" alt=""><div class="s-txt"><h2>好工作，就在家门口</h2><p>海量岗位，真实企业，放心投递</p><a class="btn" data-go="#/list">立即找工作</a></div></div>
       <div class="hero-side">
         <div class="hero-card"><h3>急招岗位</h3><div class="big">5800<small style="font-size:13px"> 元/月</small></div><p style="font-size:12px;color:#888">长夜园区 · 夜班保安 · 包住</p><a data-job="n13" style="color:#13b16d;font-size:12px">点击查看 &gt;</a></div>
         <div class="hero-card"><h3>热门职位榜</h3>
@@ -114,9 +173,9 @@ function home() {
     <div class="sec-h"><h3>为你推荐<small>根据你的位置（${cityLabel()}），为你精选优质岗位</small></h3></div>
     <div class="list-grid">${cards}</div>
   </div>`;
-  if (S.lv >= 2 && Math.random() < 1) {
-    // 留白式细节：普通岗位照片里，偶尔短暂出现一个不该有的人影，快到无法确认
-    const peek = () => { const im = $('#app .card[data-job="n1"] .pic img'); if (im) { im.src = P('monitor-ghost'); setTimeout(() => { if (document.contains(im)) im.src = P('campus-night'); }, 260); } };
+  if (S.lv >= 2 && safeOver() && Math.random() < 1) {
+    // 留白式细节（仅在安全期后）：普通岗位照片里，偶尔短暂出现一个不该有的人影，快到无法确认
+    const peek = () => { const im = $('#app .card[data-job="n1"] .pic img'); if (im) { const base = getJob('n1').img; im.src = P('monitor-ghost'); setTimeout(() => { if (document.contains(im)) im.src = P(base); }, 260); } };
     setTimeout(peek, 6500);
   }
 }
@@ -134,7 +193,7 @@ function list(q) {
   </div>`;
 }
 function card(j) {
-  const watch = j.special ? `<span class="vr-ico" style="background:rgba(0,0,0,.55)">${S.lv >= 2 ? '4 人在看' : '14 人刚看过'}</span>` : '';
+  const watch = j.special ? `<span class="vr-ico" style="background:rgba(0,0,0,.55)">${(S.lv >= 2 && safeOver()) ? '4 人在看' : '14 人刚看过'}</span>` : '';
   return `<div class="card ${j.special && S.lv < 3 ? 'hot404' : ''}" data-job="${j.id}">
     <div class="pic"><img src="${P(imgOf(j))}" alt="">${j.badge ? `<span class="badge ${j.special?'hot':''}">${j.badge}</span>`:''}${watch}</div>
     <div class="info"><div class="t">${titleOf(j)}</div><div class="meta">${j.area} · ${j.size}㎡岗区 · ${j.floor}</div><div class="tags">${j.tags.map(t=>`<span>${t}</span>`).join('')}</div><div class="price">${j.salary}<small>${j.special?' / 月':''}</small></div><div class="agentline">招聘官 刘主管 · ${j.special ? '今天' : (j.size%5+1)+'天前'}更新 · ${j.special?14:j.size+13}人投递</div></div>
@@ -154,7 +213,7 @@ function detail(id) {
     }
   }
   if (is13 && S.lv < 2) setLv(2);
-  if (is13) gal = [['campus-night','园区 · 全景'], ['duty-room','值班室 · 夜间'], ['monitor-ghost','监控屏 · 画面'], ['guard-portrait','岗位 · 前任值守人员']];
+  if (is13) gal = [[cityImgs()[0],'园区 · 全景'], ['duty-room','值班室 · 夜间'], ['monitor-ghost','监控屏 · 画面'], ['guard-portrait','岗位 · 前任值守人员']];
   else gal = [[j.img,'园区'],['duty-room','值班室'],['monitor-ghost','监控室']];
   gi = 0; galSeen = {}; galSteps = 0;
   const reviews = is13 ? [
@@ -172,14 +231,25 @@ function detail(id) {
     '【住宿】园区内单人间，水电全包。宿舍钥匙在值班室，入住前找主管领取。',
     '【薪资】5800 元/月，按月发放。主管说，工资不急，先住下来，安稳了再算。',
   ];
+  const notes13 = {
+    1:'<span class="late-reveal red-note">（巡查路线图在值班室抽屉第二层，第一层请勿打开）</span>',
+    3:'<span class="late-reveal red-note">（入住时若房内已有行李，请勿询问，直接使用即可）</span>',
+  };
   app.innerHTML = `<div class="main-wrap"><div class="crumb"><a href="#/">才聚招聘</a> &gt; <a href="#/list">${cityLabel()}招聘</a> &gt; <a>${oldDist()}</a> &gt; 夜班保安</div>
   <div class="detail">
     <div>
       <div class="d-title"><h1>${j.title}</h1>
         <div class="d-sub"><span>岗位编号：CJ2026110807</span><span>更新于：今天</span><span id="viewers">已有 14 人投递</span></div></div>
       <div class="gallery"><div class="g-big"><img id="gImg" src="${P(gal[0][0])}" alt=""><div class="g-cap" id="gCap">${gal[0][1]}</div><div class="g-arrow l" id="gL">‹</div><div class="g-arrow r" id="gR">›</div></div><div class="g-thumbs" id="gThumbs">${gal.map((g,i)=>`<img src="${P(g[0])}" data-i="${i}" class="${i?'':'on'}">`).join('')}</div></div>
-      <div class="d-sec"><h3>岗位描述</h3><div class="d-desc">${is13?desc13.map(p=>`<p>${p}</p>`).join(''):`<p>【岗位亮点】${j.title}，${j.tags.join('、')}。</p><p>【工作地点】园区门口即公交站，步行10分钟内到地铁。</p><p>【福利】包住、有社保，生活便利。</p>`}</div></div>
-      <div class="d-sec"><h3>配备物资</h3><div class="facil">${[['🔦','手电筒'],['📻','对讲机'],['🛏','宿舍床位'],['🚪','值班室钥匙'],['🪞','更衣镜'],['📹','监控屏']].map(([i,t])=>`<div><i>${i}</i>${t}</div>`).join('')}</div></div>
+      <div class="d-sec"><h3>岗位描述</h3><div class="d-desc">${is13?desc13.map((p,i)=>`<p>${p}${notes13[i]||''}</p>`).join(''):`<p>【岗位亮点】${j.title}，${j.tags.join('、')}。</p><p>【工作地点】园区门口即公交站，步行10分钟内到地铁。</p><p>【福利】包住、有社保，生活便利。<span class="late-reveal red-note">（宿舍为单人间，如房内已有他人物品请勿挪动）</span></p>`}</div></div>
+      <div class="d-sec"><h3>配备物资</h3><div class="facil">${[
+        ['🔦','手电筒',''],
+        ['📻','对讲机','（夜间请勿回应呼叫）'],
+        ['🛏','宿舍床位',''],
+        ['🚪','值班室钥匙','（请勿转交他人）'],
+        ['🪞','更衣镜','（最好不要使用）'],
+        ['📹','监控屏','（画面仅供参考）'],
+      ].map(([i,t,note])=>`<div class="${note?'with-note':''}"><i>${i}</i>${t}${note?`<small class="late-reveal">${note}</small>`:''}</div>`).join('')}</div></div>
       <div class="d-sec"><h3>位置及周边</h3><div class="map" id="map"><svg viewBox="0 0 1200 280" preserveAspectRatio="none"><rect width="1200" height="280" fill="#e9eef1"/><path d="M0 140H1200M600 0V280M0 60L1200 230M300 0V280M900 0V280" stroke="#fff" stroke-width="14"/><path d="M0 140H1200M600 0V280" stroke="#ffd98a" stroke-width="8"/><rect x="640" y="160" width="120" height="70" fill="#d6ead8"/></svg>
         <span class="pin red" style="left:50%;top:48%">${is13?'长夜园区':j.area.split('-')[1]}</span><span class="pin m" style="left:25%;top:45%">地铁站 650m</span><span class="pin m" style="left:72%;top:30%">菜市场 200m</span><span class="pin m" style="left:76%;top:72%">社区医院 500m</span><span class="pin m" id="mapExtra" style="display:none;left:38%;top:78%;background:#777"> </span><span class="pin m" style="left:15%;top:80%">小学 900m</span></div></div>
       <div class="d-sec"><h3>求职者评价（${is13?14:3}）</h3><div id="reviews">${reviews.map(r=>rev(...r)).join('')}</div>
@@ -201,7 +271,7 @@ function detail(id) {
     clearTimeout(stayT); gi=(i+gal.length)%gal.length; galSteps++;
     let src=gal[gi][0], cap=gal[gi][1];
     // 留白细节：同一张监控图多看几次，发现画面里似乎多了个人影。不提示、不惊吓，几秒后恢复
-    if (is13 && gi===2) {
+    if (is13 && gi===2 && safeOver()) {
       galSeen[2]=(galSeen[2]||0)+1;
       if (forceNext || galSeen[2]>=3) { src='monitor-ghost'; cap='监控屏 · 画面'; swapThumb(2,src); }
       else if (galSeen[2]>=2) { stayT=setTimeout(()=>{ if(gi!==2||!$('#gImg'))return; $('#gImg').src=P('monitor-ghost'); swapThumb(2,'monitor-ghost'); },3200); }
@@ -352,7 +422,23 @@ function closeModal(){$('#modalMask').classList.remove('open');}
 /* ---------- 阶段控制 ---------- */
 function setLv(n){if(n<=S.lv)return;S.lv=n;S.lvAt=Date.now();S.actsAt=S.acts;save();applyLv(true);}
 const inGroup=()=>location.hash==='#/group';
+let commentNudgeDone = sessionStorage.getItem('caiju_comment_nudge') === '1';
+function commentNudge(){
+  if(commentNudgeDone||inGroup())return;
+  if($('#modalMask').classList.contains('open')||chat.classList.contains('open'))return; // 不打断已有弹窗/对话
+  commentNudgeDone=true;try{sessionStorage.setItem('caiju_comment_nudge','1');}catch(e){}
+  modal(`<span class="m-x">×</span><div class="m-h" style="color:#13b16d">💬 有新评论</div><div class="m-b">
+    <p style="font-size:14px;line-height:1.7;color:#555">刚刚有人发布了新的评论，快去评论区看看吧</p>
+    <p style="font-size:12px;color:#aaa;margin-top:6px">长夜园区 夜班保安 · 求职者评价</p>
+    <div class="m-btns"><a class="btn" id="cGo">去看看</a><a class="btn line" id="cLater">稍后再说</a></div></div>`);
+  const m=$('#modal');
+  m.querySelector('#cGo').onclick=()=>{closeModal();location.hash='#/job/n13';setTimeout(()=>{const rv=$('#reviews');if(rv)rv.scrollIntoView({behavior:'smooth',block:'center'});},120);};
+  m.querySelector('#cLater').onclick=closeModal;
+  SFX.ding();
+}
 function check(){
+  // 20 秒评论引导（在主站，安全期内也会弹，但只是普通社区提示，不含恐怖）
+  if(!inGroup()&&!commentNudgeDone&&(Date.now()-enteredAt)/1000>=20)commentNudge();
   if(inGroup())return; // 群聊页专注体验，不推进主站阶段、不弹窗
   const t=(Date.now()-S.start)/1000;
   if(S.lv===0&&(S.acts>=2||t>18))setLv(1);
@@ -369,20 +455,21 @@ function forceRecommend(){
 }
 let applied=-1;
 function applyLv(changed){
-  body.className='lv'+S.lv;
-  document.documentElement.dataset.lv=S.lv;
-  const lv=S.lv;
+  // 安全期内只呈现"正常招聘站"外观：视觉等级最高到 1，恐怖文案/音频全部不启用
+  const lv=S.lv, visLv=safeOver()?lv:Math.min(lv,1);
+  body.className='lv'+visLv+(safeOver()?' revealed':'');
+  document.documentElement.dataset.lv=String(visLv);
   const msgs=[`用户 186****2271 刚刚报名了 ${cityInfo().c[0]} 岗位`,'用户 135****8812 领取了 200元 新人礼包',`用户 139****7788 刚刚报名了 长夜园区 夜班保安`,`用户 177****3390 刚刚报名了 ${cityInfo().c[1]} 岗位`];
-  if(lv>=2)msgs.push('用户 138****3120 刚刚报名了 长夜园区 夜班保安','用户 138****3120 刚刚报名了 长夜园区 夜班保安');
-  if(lv>=3)msgs.splice(0,8,`用户 ${visitName()} 正在浏览 长夜园区 夜班保安`,`用户 林 已上岗 长夜园区 夜班保安`,`用户 刘主管 已上岗 长夜园区 夜班保安`,`用户 ${visitName()} 即将上岗 长夜园区 夜班保安`);
+  if(visLv>=2)msgs.push('用户 138****3120 刚刚报名了 长夜园区 夜班保安','用户 138****3120 刚刚报名了 长夜园区 夜班保安');
+  if(visLv>=3)msgs.splice(0,8,`用户 ${visitName()} 正在浏览 长夜园区 夜班保安`,`用户 林 已上岗 长夜园区 夜班保安`,`用户 刘主管 已上岗 长夜园区 夜班保安`,`用户 ${visitName()} 即将上岗 长夜园区 夜班保安`);
   if(S.ended)msgs.unshift(`用户 ${visitName()} 已成功上岗 长夜园区 夜班保安，给出了五星好评`);
   $('#tickerTrack').innerHTML=msgs.map(m=>`<span>${m}</span>`).join('');
-  $('#ticker').classList.toggle('show',lv>=1||S.ended);
-  $('#icp').textContent=lv>=3?'ICP备15032889号-6':'ICP备15032889号-6';
+  $('#ticker').classList.toggle('show',visLv>=1||S.ended);
+  $('#icp').textContent='ICP备15032889号-6';
   $('#cityName').textContent=cityLabel();
-  $('#appbarTxt').innerHTML=lv>=3?'下载才聚APP，<b>岗位长期有效，随时欢迎</b>':'下载才聚APP，找工作更方便，新用户注册领 <b>200元</b> 求职礼包';
-  $('#searchInput').placeholder=lv>=3?'搜索岗位、公司或园区名':'请输入职位、公司或园区名';
-  document.title=lv>=3?'长夜园区 夜班保安 5800元/月 - 才聚招聘':S.ended?`【${cityLabel()}招聘】长夜园区 5800元/月 包住 - 才聚招聘`:`【${cityLabel()}急招夜班保安】5800元/月 包住 - 才聚招聘`;
+  $('#appbarTxt').innerHTML=visLv>=3?'下载才聚APP，<b>岗位长期有效，随时欢迎</b>':'下载才聚APP，找工作更方便，新用户注册领 <b>200元</b> 求职礼包';
+  $('#searchInput').placeholder=visLv>=3?'搜索岗位、公司或园区名':'请输入职位、公司或园区名';
+  document.title=visLv>=3?'长夜园区 夜班保安 5800元/月 - 才聚招聘':S.ended?`【${cityLabel()}招聘】长夜园区 5800元/月 包住 - 才聚招聘`:`【${cityLabel()}急招夜班保安】5800元/月 包住 - 才聚招聘`;
   refreshChatHead();
   if(!changed||applied===lv){applied=lv;return;}
   applied=lv;
@@ -393,7 +480,7 @@ function applyLv(changed){
   if(lv===2){
     setTimeout(()=>{if(S.lv===2&&!chat.classList.contains('open')){openChat();}},18000);
   }
-  if(lv===3)enterLv3();
+  if(lv===3&&safeOver())enterLv3();
   if((lv===1||lv===2)&&(location.hash===''||location.hash==='#'||location.hash==='#/'))home();
 }
 function clue(k){if(!Array.isArray(S.clues))S.clues=[];if(!S.clues.includes(k)){S.clues.push(k);save();applyLv(false);}}
@@ -420,6 +507,7 @@ document.addEventListener('visibilitychange',()=>{
 let titleSaved='';
 /* 静默的错乱：只改数字与时间，不出现血字、鬼脸、尖叫 */
 const quietGlitch=()=>{
+  if(!safeOver())return; // 安全期：一切正常
   const v=$('#viewers');
   if(v&&location.hash.includes('n13')&&Math.random()<.10)v.textContent=rnd(['已有 14 人投递','已有 4 人投递','已有 14 人投递 · 4 人在岗','已有 14 人投递']);
   if(S.lv>=3&&Math.random()<.14){
@@ -429,7 +517,15 @@ const quietGlitch=()=>{
   if(S.lv>=3&&Math.random()<.05)SFX.knock(2,.4,.18);
   if(Array.isArray(S.clues)&&S.clues.length>=1&&Math.random()<.02){body.classList.add('flicker');setTimeout(()=>body.classList.remove('flicker'),320);}
 };
-setInterval(()=>{check();quietGlitch();},1000);
+let safeFlushed=false;
+function flushSafe(){
+  if(safeFlushed||!safeOver())return;
+  safeFlushed=true;
+  applyLv(false);           // 切换视觉等级：显现红色提示、异化文案、噪点暗角
+  if(S.lv>=3)enterLv3();    // 补上第3阶段的音频与引导
+  if(!inGroup())toast('您浏览的岗位有新动态');
+}
+setInterval(()=>{check();flushSafe();quietGlitch();},1000);
 
 /* 噪点画布（很淡） */
 const nc=$('#noise'),nx=nc.getContext('2d');
@@ -444,25 +540,29 @@ function noiseLoop(){
 noiseLoop();
 
 /* ---------- 求职互助交流群（无言的恐惧 · 核心支线） ---------- */
-let gTimers=[], gOnlineIv=null, gStart=0, gStage=-1;
-function stopGroup(){gTimers.forEach(clearTimeout);gTimers=[];if(gOnlineIv){clearInterval(gOnlineIv);gOnlineIv=null;}}
+let gTimers=[], gOnlineIv=null, gStart=0, gStage=-1, gMourningIv=null, gKicked=false;
+function stopGroup(){
+  gTimers.forEach(clearTimeout);gTimers=[];
+  if(gOnlineIv){clearInterval(gOnlineIv);gOnlineIv=null;}
+  if(gMourningIv){clearInterval(gMourningIv);gMourningIv=null;}
+}
 function gSay(name,text,sys){
   const box=$('#gMsgs');if(!box)return;
   const el=document.createElement('div');
   if(sys){el.className='g-sys';el.textContent=text;}
   else{
     el.className='g-msg';
-    el.innerHTML=`<div class="g-av" style="background:${/^\*/.test(name)?'#555':'#7ba98f'}">${name[0]}</div><div class="g-meta"><b>${name}</b><span>${nowStr()}</span><p>${text}</p></div>`;
+    const mourn = /\[奠\]$/.test(name);
+    el.innerHTML=`<div class="g-av" style="background:${mourn?'#4a4a4a':(name[0]==='*'?'#555':'#7ba98f')}">${name[0]}</div><div class="g-meta"><b class="${mourn?'mourn-name':''}">${name}</b><span>${nowStr()}</span><p class="${mourn?'mourn-text':''}">${text}</p></div>`;
   }
   box.appendChild(el);box.scrollTop=1e6;
 }
-function gSchedule(items){
-  items.forEach(([sec,fn])=>gTimers.push(setTimeout(fn,sec*1000)));
-}
+function gSchedule(items){items.forEach(([sec,fn])=>gTimers.push(setTimeout(fn,sec*1000)));}
 function groupRoom(){
   stopGroup();
   S.groupVisited=true;save();
   SFX.init();
+  gKicked = !!S.groupKicked;          // 是否曾被踢出（再次进群走"奠"模式）
   app.innerHTML=`<div class="main-wrap"><div class="crumb"><a href="#/">才聚招聘</a><span>›</span>求职互助交流群</div>
     <div class="group-wrap">
       <div class="group-head"><div class="g-title"><b>求职互助交流群</b><small>找工作 · 内推 · 经验分享</small></div><div class="g-online">在线 <b id="gOnline">14</b> 人</div></div>
@@ -471,10 +571,16 @@ function groupRoom(){
     </div>
     <p style="text-align:center;color:#bbb;font-size:12px;margin-top:14px">本群由求职者自发建立，信息仅供参考　·　<a href="#/" style="color:#999">返回招聘首页</a></p>
   </div>`;
-  gStart=Date.now();gStage=0;
+  gStart=Date.now();
   const online=$('#gOnline');
+  $('#gSend').onclick=()=>sendGroup();
+  $('#gInput').onkeydown=e=>{if(e.key==='Enter')sendGroup();};
 
-  // 阶段一：正常的求职讨论（在线 14）
+  /* ===== 再次进群：全员带 [奠]，话看似正常却不是人能说出的逻辑 ===== */
+  if(gKicked){gStage=9;startMourning(online);return;}
+
+  /* ===== 首次进群 ===== */
+  gStage=0;
   const s1=[
     [1.0,()=>gSay('小陈','有没有人面过长夜园区那边？那个夜班岗')],
     [2.6,()=>gSay('阿May','我投了，工资给得挺高，5800还包住')],
@@ -483,60 +589,87 @@ function groupRoom(){
     [8.0,()=>gSay('阿May','有人一起去吗，我一个人有点怕')],
     [10.0,()=>gSay('老周','去了再说呗，先投了')],
   ];
-  // 阶段二：人数在 14 与 4 之间闪烁，话题开始微妙
+  // 阶段二：人数异常跳动——红色 + 扭曲
   const s2=[
-    [14,()=>{gStage=2;gSay('小陈','你们看在线人数，怎么一会儿14一会儿4的');SFX.staticBurst(.1,.05);}],
+    [14,()=>{gStage=2;online.classList.add('glitch');gSay('小陈','你们看在线人数，怎么一会儿14一会儿4的');SFX.staticBurst(.1,.05);}],
     [16,()=>gSay('阿May','群里一直显示14个人在线啊，可能卡了')],
     [18,()=>gSay('老周','可我数了下，说话的就我们三个')],
     [20,()=>gSay('用户9055','你们谁在现实里见过群里的人？')],
     [22,()=>gSay('小陈','我好像昨天就加过这个群了，但记录里没有')],
     [24,()=>gSay('阿May','主管让我今晚过去拿钥匙，说东西都准备好了')],
   ];
-  // 阶段三：在线人数定格 999999，平静里的越界
+  // 阶段三：定格 99999，平静里的越界
   const s3=[
-    [30,()=>{gStage=3;if(gOnlineIv)clearInterval(gOnlineIv);gOnlineIv=null;online.textContent='999999';online.classList.add('huge');gSay('老周','人数怎么变成999999了');SFX.knock(1,.3,.16);}],
+    [30,()=>{gStage=3;if(gOnlineIv)clearInterval(gOnlineIv);gOnlineIv=null;online.classList.remove('glitch');online.textContent='99999';online.classList.add('huge');gSay('老周','人数怎么变成99999了');SFX.knock(1,.3,.16);}],
     [32,()=>gSay('阿May','别刷了，越看越不对劲')],
     [34,()=>gSay('用户9055','我刚才发的消息被撤回了，但我没撤回过')],
     [36,()=>gSay('小陈','有个人头像和我的一样')],
     [38,()=>gSay('老周','这个岗好像去年就有人投过，也是这个价')],
-    [40,()=>gSay('阿May','主管说工资不急，先住下来，安稳了再算')],
-    [42,()=>gSay('用户9055','我好像在哪见过你们，想不起来了')],
+    // 质疑 → 被踢
+    [43,()=>{gSay('用户3120','这个群到底有多少人？你们谁能给我个准话');}],
+    [46,()=>{gSay('小陈','你问这个干什么');}],
+    [49,()=>{gSay('系统','因账号异常，您已被移出群聊');SFX.knock(2,.4,.2);groupKick();}],
   ];
-  // 阶段四：名字渗透，一切归于平静
-  const s4=[
-    [49,()=>{gStage=4;gSay('小陈',`@${visitName()} 你也来了`)},],
-    [52,()=>gSay('阿May',`${visitName()} 的简历我们收到了`)],
-    [55,()=>gSay('老周',`${visitName()}  tonight 的班次已经排好了`.replace('tonight','今晚'))],
-    [58,()=>gSay('用户9055','大家都是来面试的')],
-    [60,()=>gSay('小陈','只是有些人面完就没走了')],
-    [64,()=>gSay('*阿May','我一直都在')],
-    [67,()=>gSay('*小陈','一直都在')],
-    [70,()=>gSay('*老周','位置一直都有')],
-    [74,()=>gSay('*'+visitName(),'你也在')],
-    [78,()=>{gSay('系统','你已加入群聊');SFX.knock(3,.5,.2);}],
-  ];
-  gSchedule([...s1,...s2,...s3,...s4]);
+  gSchedule([...s1,...s2,...s3]);
 
-  // 人数闪烁：从 14 秒开始，在 4 和 14 之间来回
+  // 人数闪烁：14 秒起在 4 / 14 之间来回（异常态）
   gTimers.push(setTimeout(()=>{
-    let n=0;
-    gOnlineIv=setInterval(()=>{online.textContent=(n++%2)?'4':'14';},620);
+    let n=0;gOnlineIv=setInterval(()=>{online.textContent=(n++%2)?'4':'14';online.classList.toggle('glitch');},620);
   },14000));
-
-  $('#gSend').onclick=()=>sendGroup();
-  $('#gInput').onkeydown=e=>{if(e.key==='Enter')sendGroup();};
+}
+/* 被踢出：强制离开聊天频道 */
+function groupKick(){
+  S.groupKicked=true;save();
+  stopGroup();
+  setTimeout(()=>{
+    chat.classList.remove('open');
+    modal(`<span class="m-x">×</span><div class="m-h">系统通知</div><div class="m-b">
+      <p style="font-size:14px;line-height:1.7;color:#555">因账号异常，您已被移出群聊。</p>
+      <p style="font-size:12px;color:#aaa;margin-top:6px">如为误判，可重新进入群聊。</p>
+      <div class="m-btns"><a class="btn" id="kickBack">返回</a></div></div>`);
+    const kb=$('#kickBack');if(kb)kb.onclick=()=>{closeModal();location.hash='#/';};
+  },700);
+}
+/* 再次进群：[奠] 模式——语气正常、语义错位，像人又不是人在说话 */
+function startMourning(online){
+  online.textContent='14';online.classList.remove('glitch','huge');
+  gSay('系统','你已重新加入群聊');
+  const lines=[
+    ['小陈[奠]','大家早，今天也来找工作了吗'],
+    ['阿May[奠]','我昨天就投了，今天又投了一次，很稳'],
+    ['老周[奠]','工资5800，按月发，我每个月都拿到两次'],
+    ['用户9055[奠]','这个群一直都是14个人，刚刚好'],
+    ['小陈[奠]','我认识你们每一位，我们也从没见过'],
+    ['阿May[奠]','面试在晚上九点以后，我已经面完了，还没开始'],
+    ['老周[奠]','主管人很好，他让我别走，我就没走'],
+    ['用户9055[奠]','刚才谁在说话？我没有说话'],
+    ['小陈[奠]','宿舍是单人间，里面已经有一个人了，正好作伴'],
+    ['阿May[奠]','我把简历投了，简历也把我投了'],
+    ['老周[奠]','你们慢慢聊，我在这儿等下一位'],
+    ['用户9055[奠]','今天几号来着？今天是入职那天'],
+    ['小陈[奠]','不要开灯，这里一直亮着'],
+    ['阿May[奠]','我挺好的，你们也挺好的，大家都挺好的'],
+    ['老周[奠]',`${visitName()}来过很多次了，每次都是第一次`],
+    ['用户9055[奠]','群里没有人，所以在线14人'],
+  ];
+  let i=0;
+  const push=()=>{const [n,t]=lines[i%lines.length];gSay(n,t);i++;};
+  push();push();
+  gMourningIv=setInterval(push,3400);
 }
 function sendGroup(){
   const inp=$('#gInput');if(!inp)return;const v=inp.value.trim();if(!v)return;
   inp.value='';
   const el=document.createElement('div');el.className='g-msg';
-  el.innerHTML=`<div class="g-av" style="background:#c9a227">${visitName()[0]}</div><div class="g-meta"><b>${visitName()}</b><span>${nowStr()}</span><p>${v.replace(/</g,'&lt;')}</p></div>`;
+  const dispName = gKicked ? `${visitName()}[奠]` : visitName();
+  el.innerHTML=`<div class="g-av" style="background:${gKicked?'#4a4a4a':'#c9a227'}">${visitName()[0]}</div><div class="g-meta"><b class="${gKicked?'mourn-name':''}">${dispName}</b><span>${nowStr()}</span><p class="${gKicked?'mourn-text':''}">${v.replace(/</g,'&lt;')}</p></div>`;
   $('#gMsgs').appendChild(el);$('#gMsgs').scrollTop=1e6;
   gTimers.push(setTimeout(()=>{
-    const replies=gStage>=3?['在的','一直在','大家都来了','这里一直有位置','你不用走了']
+    const replies=gKicked?['你一直都在','这句话你刚才说过','我也想这么说','你今天来了几次了','好的，收到，一直在']
+      :gStage>=3?['在的','一直在','大家都来了','这里一直有位置','你不用走了']
       :gStage>=2?['嗯','你说','我也看到了','这群人真多']
       :['收到','好的','我也是看到群里分享来的','欢迎欢迎'];
-    gSay(rnd(replies));
+    gSay(gKicked?rnd(['小陈[奠]','阿May[奠]','老周[奠]']):rnd(['小陈','阿May','老周']),rnd(replies));
   },900+Math.random()*900));
 }
 
